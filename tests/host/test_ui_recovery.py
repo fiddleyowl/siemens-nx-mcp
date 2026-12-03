@@ -580,6 +580,7 @@ def test_panel_commands_and_cleanup(host):
     panel.host = host
     panel.user = NS(
         DefWindowProcW=Mock(return_value=9),
+        EnableNonClientDpiScaling=Mock(),
         SetWindowTextW=Mock(),
         UpdateWindow=Mock(),
         DestroyWindow=Mock(),
@@ -589,6 +590,8 @@ def test_panel_commands_and_cleanup(host):
     panel.label = 2
     panel.hwnd = 3
     panel._class = NS(lpszClassName="class")
+    assert panel._message(1, 0x0081, 0, 0) == 9  # WM_NCCREATE still runs the default handler
+    panel.user.EnableNonClientDpiScaling.assert_called_once_with(1)
     assert interactive.ID_MODES == {111: "auto", 113: "ask"}  # two radio buttons
     for ident, mode in ((111, "auto"), (113, "ask")):
         assert panel._message(1, 0x111, ident, 0) == 0 and host.requested_mode == mode
@@ -657,6 +660,96 @@ def test_panel_update_sets_title_radios_and_card_buttons():
     calls = [c.args for c in panel.user.SetWindowTextW.call_args_list]
     assert (3, "NX MCP — Auto") in calls
     assert (2, "▶  14:32:05  Extrude\n✓  14:32:01  Sketch") in calls
+
+
+def _layout_panel():
+    panel = _panel()
+    panel.host = NS()
+    panel.mode_label, panel.parts_label, panel.grant, panel.stop = 14, 15, 16, 17
+    panel.user.MoveWindow = Mock()
+    panel.user.AdjustWindowRectExForDpi = Mock(return_value=True)  # no non-client frame here
+    return panel
+
+
+@pytest.mark.parametrize(
+    "dpi,line,item", [(96, 16, 16), (120, 20, 20), (144, 25, 26), (192, 32, 32), (144, 32, 34)]
+)
+def test_panel_controls_fit_at_minimum_size(dpi, line, item):
+    panel = _layout_panel()
+    panel.dpi, panel.line_height, panel.parts_line_height = dpi, line, item
+    panel._min_window = panel._window_size(interactive.MIN_ACTIVITY_ROWS)
+    width, height = panel._min_window
+    panel._parts_rows = [(str(i), f"Part {i}") for i in range(6)]
+    panel._layout(width, height)
+    panel.user.MoveWindow.reset_mock()
+    panel.show_grant({"name": "Lens-Molding-Assembly", "granted": True})
+
+    boxes = {call.args[0]: call.args[1:5] for call in panel.user.MoveWindow.call_args_list}
+    for x, y, w, hgt in boxes.values():
+        assert 0 <= x < x + w <= width
+        assert 0 <= y < y + hgt <= height
+
+    assert boxes[panel.mode_label][3] >= line
+    assert boxes[panel.parts_label][3] >= line
+    assert boxes[panel.parts][3] >= 2 * item
+    assert panel.host.panel_rows == interactive.MIN_ACTIVITY_ROWS
+    vertical = (
+        panel.radios["ask"],
+        panel.label,
+        panel.parts_label,
+        panel.parts,
+        panel.grant,
+        panel.stop,
+    )
+    for first, second in zip(vertical, vertical[1:], strict=False):
+        assert boxes[first][1] + boxes[first][3] <= boxes[second][1]
+    for row in (
+        (panel.mode_label, panel.radios["auto"], panel.radios["ask"]),
+        (panel.run_once, panel.run_auto, panel.decline, panel.stop),
+        (panel.open_log, panel.show_part, panel.stop),
+    ):
+        for first, second in zip(row, row[1:], strict=False):
+            assert boxes[first][0] + boxes[first][2] <= boxes[second][0]
+
+    panel.show_grant(None)
+    assert panel.host.panel_rows > interactive.MIN_ACTIVITY_ROWS
+
+
+def test_panel_dpi_change_updates_font_and_window_size():
+    from ctypes import wintypes as w
+
+    panel = _layout_panel()
+    panel._controls = (panel.label, panel.parts)
+    panel.gdi = NS(DeleteObject=Mock())
+    panel._font = 41
+    panel._system_font = Mock(return_value=42)
+    panel._text_height = Mock(return_value=32)
+    panel.user.SendMessageW.return_value = 33
+    panel.user.SetWindowPos = Mock()
+    panel._min_window = (576, 250)
+
+    def get_client(_hwnd, rect):
+        rect._obj.right, rect._obj.bottom = panel.user.SetWindowPos.call_args.args[4:6]
+        return True
+
+    panel.user.GetClientRect = get_client
+    suggestion = w.RECT(900, 100, 2300, 300)
+    assert panel._message(panel.hwnd, 0x02E0, 192 | (192 << 16), ctypes.addressof(suggestion)) == 0
+
+    assert panel.dpi == 192 and panel.parts_line_height == 33
+    assert panel._min_window[0] == 1152
+    assert panel.user.SendMessageW.call_args_list[0].args == (panel.label, 0x30, 42, 1)
+    panel.gdi.DeleteObject.assert_called_once_with(41)
+    panel.user.SetWindowPos.assert_called_once_with(
+        panel.hwnd, None, 900, 100, 1400, panel._min_window[1], 0x14
+    )
+    assert panel._client == (1400, panel._min_window[1])
+    panel.user.MoveWindow.assert_any_call(
+        panel.stop, 1116, panel._min_window[1] - 80, 260, 56, True
+    )
+    tracking = (ctypes.c_long * 10)()
+    assert panel._message(panel.hwnd, 0x0024, 0, ctypes.addressof(tracking)) == 0
+    assert tuple(tracking[6:8]) == panel._min_window
 
 
 # -- Recovery guarantees (unchanged) ----------------------------------------

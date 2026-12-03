@@ -76,9 +76,6 @@ HOLD_SECONDS = 60
 # Auto: a step waits at most this long while the engineer is busy in NX. The
 # bridge (QUEUE_TIMEOUT) waits longer, so this answer always arrives first.
 BUSY_WAIT_SECONDS = 120
-PAD_RIGHT = 16  # Panel margin right of the text and Stop bridge, in pixels.
-MIN_WINDOW = (560, 300)  # Opening and smallest panel window size.
-MIN_CLIENT = (520, 200)  # Layout floor while Windows shrinks the client area.
 PANEL_ROWS = 8  # Panel body lines at the opening size; resizing changes host.panel_rows.
 NOTICE_SECONDS = 30  # A notice replaces the idle line this long.
 
@@ -305,6 +302,10 @@ ID_STOP, ID_DECLINE, ID_OPEN_LOG, ID_GRANT, ID_RUN_ONCE, ID_RUN_AUTO = 103, 104,
 ID_SHOW_PART, ID_PARTS = 109, 110
 LBN_DBLCLK = 2  # a double click on a "Parts in use" line
 PARTS_ROWS = (2, 6)  # "Parts in use" list height in lines: at least, at most
+MIN_ACTIVITY_ROWS = 3  # Fits the request, the agent's note and the answer deadline.
+PANEL_STYLE = 0x04CC0000  # WS_CLIPCHILDREN | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME
+PANEL_EX_STYLE = 0x80  # WS_EX_TOOLWINDOW
+BASE_DPI = 96
 ID_MODES = {111: "auto", 113: "ask"}
 ANSWERS = {ID_RUN_ONCE: "run_once", ID_RUN_AUTO: "run_auto", ID_DECLINE: "decline"}
 
@@ -361,11 +362,21 @@ class ControlPanel:
         ]
         self.user.UpdateWindow.argtypes = [w.HWND]
         self.user.SendMessageW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
+        self.user.SendMessageW.restype = w.LPARAM  # LRESULT is pointer-sized, too.
         self.user.PostMessageW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
         self.user.DestroyWindow.argtypes = [w.HWND]
         self.user.UnregisterClassW.argtypes = [w.LPCWSTR, w.HINSTANCE]
         self.user.RegisterClassW.argtypes = [ctypes.POINTER(WNDCLASS)]
         self.user.GetClientRect.argtypes = [w.HWND, ctypes.POINTER(w.RECT)]
+        self.user.SetWindowPos.argtypes = [
+            w.HWND,
+            w.HWND,
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_int,
+            w.UINT,
+        ]
         self.proc = self.proc_type(self._message)
         cls = WNDCLASS()
         cls.lpfnWndProc = self.proc
@@ -374,18 +385,16 @@ class ControlPanel:
         self._class = cls
         if not self.user.RegisterClassW(ctypes.byref(cls)):
             raise ctypes.WinError(ctypes.get_last_error())
-        # Resizable (WS_THICKFRAME), opening at its minimum size: the activity list
-        # grows with the window, the buttons stay at the bottom and Stop bridge at
-        # the right, PAD_RIGHT inside the edge (_layout places every control).
+        # Create the panel hidden. Measure its display and font before sizing it.
         self.hwnd = self.user.CreateWindowExW(
-            0x80,
+            PANEL_EX_STYLE,
             cls.lpszClassName,
             "NX MCP control",
-            0x10CC0000,
+            PANEL_STYLE,
             40,
             60,
-            MIN_WINDOW[0],
-            MIN_WINDOW[1],
+            0,
+            0,
             self.host.main_hwnd,
             None,
             None,
@@ -408,8 +417,7 @@ class ControlPanel:
         }
         # One list, newest first: the running step (or idle line / request card) on
         # top, then recent activity. The title says the mode and what the agent does.
-        # SS_LEFTNOWORDWRAP (0xC): an entry never wraps into the next one; a line too
-        # long for a high-DPI font is clipped at the right edge instead.
+        # SS_LEFTNOWORDWRAP (0xC): each activity entry occupies one row.
         self.label = control("STATIC", "Starting interactive bridge...", 0x5000000C)
         # Production only: the engineer allows the agent to change the work part
         # (a part the agent neither created nor opened). BS_CHECKBOX, hidden until
@@ -428,83 +436,194 @@ class ControlPanel:
         self.decline = control("BUTTON", "Not now", 0x40010000, ID_DECLINE)
         self.open_log = control("BUTTON", "Open log", 0x50010000, ID_OPEN_LOG)
         self.stop = control("BUTTON", "Stop bridge", 0x50010000, ID_STOP)
-        # The dialog font fits a full activity line; the default system font does not.
-        self.line_height = 16
-        try:
-            gdi = ctypes.WinDLL("gdi32")
-            gdi.GetStockObject.restype = ctypes.c_void_p
-            font = gdi.GetStockObject(17)  # DEFAULT_GUI_FONT
-            children = (
-                self.mode_label,
-                *self.radios.values(),
-                self.label,
-                self.grant,
-                self.parts_label,
-                self.parts,
-                self.show_part,
-                self.run_once,
-                self.run_auto,
-                self.decline,
-                self.open_log,
-                self.stop,
-            )
-            for child in children:
-                self.user.SendMessageW(child, 0x30, font, 1)  # WM_SETFONT
-            self.line_height = self._text_height(gdi, font) or 16
-        except Exception as exc:
-            self.host.last_error = "Panel font: " + str(exc)
-        rect = w.RECT()
-        if self.user.GetClientRect(self.hwnd, ctypes.byref(rect)):
-            self._layout(rect.right, rect.bottom)
+        self._controls = (
+            self.mode_label,
+            *self.radios.values(),
+            self.label,
+            self.grant,
+            self.parts_label,
+            self.parts,
+            self.show_part,
+            self.run_once,
+            self.run_auto,
+            self.decline,
+            self.open_log,
+            self.stop,
+        )
+        self.gdi = ctypes.WinDLL("gdi32")
+        self.gdi.CreateFontIndirectW.argtypes = [ctypes.c_void_p]
+        self.gdi.CreateFontIndirectW.restype = w.HFONT
+        self.gdi.GetStockObject.argtypes = [ctypes.c_int]
+        self.gdi.GetStockObject.restype = w.HFONT
+        self.gdi.DeleteObject.argtypes = [w.HANDLE]
+        self._font = None  # Owned HFONT, if Windows supplied a DPI-specific font.
+        get_dpi = getattr(self.user, "GetDpiForWindow", None)
+        dpi = BASE_DPI
+        if get_dpi is not None:
+            get_dpi.argtypes = [w.HWND]
+            get_dpi.restype = w.UINT
+            dpi = get_dpi(self.hwnd) or BASE_DPI
+        self._set_dpi(dpi)
+        width, height = self._window_size(PANEL_ROWS)
+        # SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOMOVE
+        self.user.SetWindowPos(self.hwnd, None, 0, 0, width, height, 0x16)
+        self._layout_client()
+        self.user.ShowWindow(self.hwnd, 5)
 
-    def _text_height(self, gdi, font):
+    def _system_font(self):
+        """Windows message font at the panel's DPI (an owned HFONT, or None)."""
+        from ctypes import wintypes as w
+
+        get_metrics = getattr(self.user, "SystemParametersInfoForDpi", None)
+        if get_metrics is None:
+            return None
+
+        class LOGFONTW(ctypes.Structure):
+            _fields_ = [
+                ("dimensions", w.LONG * 5),
+                ("attributes", w.BYTE * 8),
+                ("face_name", w.WCHAR * 32),
+            ]
+
+        class NONCLIENTMETRICSW(ctypes.Structure):
+            _fields_ = [
+                ("size", w.UINT),
+                ("border_scroll_caption", ctypes.c_int * 5),
+                ("caption_font", LOGFONTW),
+                ("small_caption", ctypes.c_int * 2),
+                ("small_caption_font", LOGFONTW),
+                ("menu", ctypes.c_int * 2),
+                ("menu_font", LOGFONTW),
+                ("status_font", LOGFONTW),
+                ("message_font", LOGFONTW),
+                ("padded_border", ctypes.c_int),
+            ]
+
+        metrics = NONCLIENTMETRICSW(size=ctypes.sizeof(NONCLIENTMETRICSW))
+        get_metrics.argtypes = [w.UINT, w.UINT, ctypes.c_void_p, w.UINT, w.UINT]
+        if get_metrics(0x29, metrics.size, ctypes.byref(metrics), 0, self.dpi):
+            return self.gdi.CreateFontIndirectW(ctypes.byref(metrics.message_font))
+        return None
+
+    def _set_dpi(self, dpi):
+        # GetDpiForWindow and WM_DPICHANGED use the panel's inherited awareness.
+        self.dpi = dpi
+        old_font, self._font = self._font, self._system_font()
+        font = self._font or self.gdi.GetStockObject(17)  # DEFAULT_GUI_FONT fallback
+        for child in self._controls:
+            self.user.SendMessageW(child, 0x30, font or 0, 1)  # WM_SETFONT
+        if old_font:
+            self.gdi.DeleteObject(old_font)
+        self.line_height = self._text_height(font) or (16 * dpi + BASE_DPI // 2) // BASE_DPI
+        item_height = self.user.SendMessageW(self.parts, 0x1A1, 0, 0)  # LB_GETITEMHEIGHT
+        self.parts_line_height = item_height if item_height > 0 else self.line_height
+        self._min_window = self._window_size(MIN_ACTIVITY_ROWS)
+
+    def _text_height(self, font):
         """Pixel height of one activity line in the panel font (0 if unknown)."""
+        gdi = self.gdi
         self.user.GetDC.restype = ctypes.c_void_p
         self.user.GetDC.argtypes = [ctypes.c_void_p]
         self.user.ReleaseDC.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
         gdi.SelectObject.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        gdi.SelectObject.restype = ctypes.c_void_p
         gdi.GetTextMetricsW.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
         dc = self.user.GetDC(self.label)
         if not dc:
             return 0
+        previous = gdi.SelectObject(dc, font) if font else None
         try:
-            gdi.SelectObject(dc, font)
             metrics = (ctypes.c_long * 15)()  # TEXTMETRICW starts with tmHeight
             return metrics[0] if gdi.GetTextMetricsW(dc, metrics) else 0
         finally:
+            if previous:
+                gdi.SelectObject(dc, previous)
             self.user.ReleaseDC(self.label, dc)
+
+    def _px(self, value):
+        """Scale a 96-DPI measurement, leaving room for larger system fonts."""
+        dpi = max(self.dpi, self.line_height * BASE_DPI // 16)
+        return (value * dpi + BASE_DPI // 2) // BASE_DPI
+
+    def _vertical_space(self, grant):
+        """The space above the activity, for the parts heading, and below the list."""
+        pad, gap, row = self._px(12), self._px(6), self._px(28)
+        heading = self.line_height + self._px(2)
+        footer = pad + (row + gap) * (2 if grant else 1)
+        return pad + row + gap, heading, footer
+
+    def _window_size(self, activity_rows):
+        from ctypes import wintypes as w
+
+        top, heading, footer = self._vertical_space(grant=True)
+        parts = PARTS_ROWS[0] * self.parts_line_height + self._px(6)
+        client = w.RECT(
+            0,
+            0,
+            self._px(576),
+            top + activity_rows * self.line_height + self._px(6) + heading + parts + footer,
+        )
+        adjust = getattr(self.user, "AdjustWindowRectExForDpi", None)
+        rect_args = (ctypes.byref(client), PANEL_STYLE, False, PANEL_EX_STYLE)
+        rect_types = [ctypes.POINTER(w.RECT), w.DWORD, w.BOOL, w.DWORD]
+        if adjust is not None:
+            adjust.argtypes = [*rect_types, w.UINT]
+        if adjust is None or not adjust(*rect_args, self.dpi):
+            self.user.AdjustWindowRectEx.argtypes = rect_types
+            self.user.AdjustWindowRectEx(*rect_args)
+        return client.right - client.left, client.bottom - client.top
+
+    def _layout_client(self):
+        from ctypes import wintypes as w
+
+        rect = w.RECT()
+        if self.user.GetClientRect(self.hwnd, ctypes.byref(rect)):
+            self._layout(rect.right, rect.bottom)
 
     def _layout(self, width, height):
         """Place the controls in a width x height client area (WM_SIZE)."""
-        if not hasattr(self, "stop"):
-            return  # WM_SIZE while CreateWindowEx builds the window
+        if not hasattr(self, "_min_window") or not width or not height:
+            return  # Creation or minimization.
         self._client = (width, height)
         move = self.user.MoveWindow
-        right = max(width - PAD_RIGHT, MIN_CLIENT[0] - PAD_RIGHT)
-        buttons = max(height - 12 - 28, MIN_CLIENT[1] - 12 - 28)
-        move(self.mode_label, 12, 12, 48, 20, True)
-        move(self.radios["auto"], 66, 8, 72, 24, True)
-        move(self.radios["ask"], 144, 8, 124, 24, True)
-        # The grant checkbox row is reserved only while it shows (show_grant).
-        grant_row = 28 if getattr(self, "_grant", None) is not None else 0
-        area = buttons - grant_row - 8 - 38
-        line = max(self.line_height, 1)
+        px = self._px
+        pad, gap, row = px(12), px(6), px(28)
+        right = width - pad
+        content_width = max(0, right - pad)
+        buttons = height - pad - row
+        move(
+            self.mode_label,
+            pad,
+            pad + (row - self.line_height) // 2,
+            px(48),
+            self.line_height,
+            True,
+        )
+        move(self.radios["auto"], pad + px(54), pad, px(72), row, True)
+        move(self.radios["ask"], pad + px(132), pad, px(124), row, True)
+
+        top, heading, footer = self._vertical_space(getattr(self, "_grant", None) is not None)
+        area = max(0, height - top - gap - heading - footer)
+        line, item = self.line_height, self.parts_line_height
         low, high = PARTS_ROWS
-        rows = max(low, min(high, len(getattr(self, "_parts_rows", ()) or ()) or low))
-        parts_height = min(rows * line + 6, max(low * line + 6, area // 3))
-        list_height = max(line * 3, area - parts_height - 22)
-        move(self.label, 12, 38, right - 12, list_height, True)
-        top = 38 + list_height + 4
-        move(self.parts_label, 12, top, right - 12, 18, True)
-        move(self.parts, 12, top + 18, right - 12, parts_height, True)
-        move(self.grant, 12, buttons - 28, right - 12, 22, True)
-        move(self.run_once, 12, buttons, 110, 28, True)
-        move(self.run_auto, 128, buttons, 170, 28, True)
-        move(self.decline, 304, buttons, 110, 28, True)
-        move(self.open_log, 12, buttons, 110, 28, True)
-        move(self.show_part, 128, buttons, 110, 28, True)
-        move(self.stop, right - 130, buttons, 130, 28, True)
-        self.host.panel_rows = max(3, min(40, list_height // line))
+        wanted = max(low, min(high, len(self._parts_rows)))
+        border = px(6)
+        parts_budget = min(area - MIN_ACTIVITY_ROWS * line, max(low * item + border, area // 3))
+        rows = min(wanted, max(0, (parts_budget - border) // item))
+        parts_height = rows * item + border if rows else 0
+        activity_height = area - parts_height
+        parts_top = top + activity_height + gap
+        move(self.label, pad, top, content_width, activity_height, True)
+        move(self.parts_label, pad, parts_top, content_width, heading, True)
+        move(self.parts, pad, parts_top + heading, content_width, parts_height, True)
+        move(self.grant, pad, buttons - gap - row, content_width, row, True)
+        move(self.run_once, pad, buttons, px(110), row, True)
+        move(self.run_auto, pad + px(116), buttons, px(170), row, True)
+        move(self.decline, pad + px(292), buttons, px(110), row, True)
+        move(self.open_log, pad, buttons, px(110), row, True)
+        move(self.show_part, pad + px(116), buttons, px(110), row, True)
+        move(self.stop, right - px(130), buttons, px(130), row, True)
+        self.host.panel_rows = min(40, activity_height // line)
 
     def _message(self, hwnd, msg, wp, lp):
         try:
@@ -517,6 +636,11 @@ class ControlPanel:
             if msg == WM_HOST_ALERT:
                 self.host.show_alert()
                 return 0
+            if msg == 0x0081:  # WM_NCCREATE: scale the frame if NX uses per-monitor awareness.
+                scale_frame = getattr(self.user, "EnableNonClientDpiScaling", None)
+                if scale_frame is not None:
+                    scale_frame.argtypes = [ctypes.c_void_p]
+                    scale_frame(hwnd)
             if msg == 0x111:
                 ident = int(wp) & 0xFFFF
                 if ident in ID_MODES:
@@ -537,11 +661,30 @@ class ControlPanel:
                     self.host.stop_requested = True
                 return 0
             if msg == 0x0005:  # WM_SIZE: client width and height in lp
-                self._layout(lp & 0xFFFF, (lp >> 16) & 0xFFFF)
+                if wp != 1:  # SIZE_MINIMIZED
+                    self._layout(lp & 0xFFFF, (lp >> 16) & 0xFFFF)
                 return 0
-            if msg == 0x0024:  # WM_GETMINMAXINFO: ptMinTrackSize is longs 6 and 7
+            if msg == 0x0024 and hasattr(self, "_min_window"):  # WM_GETMINMAXINFO
+                # ptMinTrackSize is longs 6 and 7.
                 info = ctypes.cast(lp, ctypes.POINTER(ctypes.c_long * 10)).contents
-                info[6], info[7] = MIN_WINDOW
+                info[6], info[7] = self._min_window
+                return 0
+            if msg == 0x02E0 and hasattr(self, "_min_window"):  # WM_DPICHANGED
+                from ctypes import wintypes as w
+
+                self._set_dpi(wp & 0xFFFF)
+                rect = ctypes.cast(lp, ctypes.POINTER(w.RECT)).contents
+                min_width, min_height = self._min_window
+                self.user.SetWindowPos(
+                    hwnd,
+                    None,
+                    rect.left,
+                    rect.top,
+                    max(min_width, rect.right - rect.left),
+                    max(min_height, rect.bottom - rect.top),
+                    0x14,  # SWP_NOACTIVATE | SWP_NOZORDER
+                )
+                self._layout_client()
                 return 0
             if msg == 0x10:
                 self.host.stop_requested = True
@@ -625,6 +768,9 @@ class ControlPanel:
 
     def close(self):
         self.user.DestroyWindow(self.hwnd)
+        if getattr(self, "_font", None):
+            self.gdi.DeleteObject(self._font)
+            self._font = None
         self.user.UnregisterClassW(self._class.lpszClassName, None)
 
 
