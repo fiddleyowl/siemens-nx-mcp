@@ -1,7 +1,7 @@
 """Render docs/tools.md, the tool reference, from the catalogue and its generated schemas.
 
 Per domain: every catalogue tool with its label, effect, description, arguments
-(types and defaults from ``nx_mcp.sidecar.schema.input_schema``) and its NX 2406
+(types and defaults from ``nx_mcp.sidecar.schema.input_schema``) and its per-build NX
 acceptance evidence. ``--check`` reports drift without writing.
 """
 
@@ -37,7 +37,7 @@ def load_rows() -> list[dict]:
                 "variants": list(spec.variant_values()),
                 "schema": schema.input_schema(spec, call_keys=False),
                 "forms": forms(spec, schema),
-                "evidence": found.get(name, {}).get(BUILD),
+                "evidence": found.get(name, {}),
             }
         )
     return rows
@@ -100,8 +100,7 @@ def argument_rows(schema: dict) -> list[str]:
     return lines
 
 
-def evidence_text(row: dict) -> str:
-    entry = row.get("evidence")
+def evidence_text(row: dict, entry: dict | None) -> str:
     if not entry:
         return "untested (refused in production)"
     tested = sorted(entry.get("variants") or [])
@@ -133,7 +132,7 @@ def render(rows: list[dict]) -> str:
         "`src/nx_mcp/evidence/`; do not edit by hand. Run the script to regenerate, or add "
         "`--check` to detect drift.",
         "",
-        f"{len(rows)} catalogue tools in {len(domains)} domains; {tested} have NX 2406 acceptance "
+        f"{len(rows)} catalogue tools in {len(domains)} domains, {tested} with live NX acceptance "
         "evidence. The agent profile discovers them with `nx_find_tools`/`nx_get_tool_schemas` "
         "and calls them through `nx_invoke`/`nx_invoke_read`; mutating tools also take "
         "`operation_id` and `intent`. Per-build scope: [capability matrix](capability-matrix.md).",
@@ -143,11 +142,16 @@ def render(rows: list[dict]) -> str:
     for domain in domains:
         lines += ["", f"## {domain}"]
         for row in (r for r in rows if r["domain"] == domain):
+            builds = row["evidence"] or {BUILD: None}
+            tested_on = " · ".join(
+                f"NX {build.removeprefix('v')}: {evidence_text(row, entry)}"
+                for build, entry in sorted(builds.items())
+            )
             lines += [
                 "",
                 f"### `{row['name']}`",
                 "",
-                f"**{cell(row['label'])}** · effect `{row['effect']}` · NX 2406: {evidence_text(row)}",
+                f"**{cell(row['label'])}** · effect `{row['effect']}` · {tested_on}",
                 "",
                 row["description"],
                 "",

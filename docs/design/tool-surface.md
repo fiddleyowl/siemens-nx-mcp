@@ -577,6 +577,7 @@ Note: a hole is a hole feature; the agent first finds the placement face with
 | `nx_create_sew` | Sew sheets, optionally requiring a closed solid | `target, tools, tolerance?, solid=false` | model |
 | `nx_create_thicken` | Thicken sheet faces into a solid | `faces, thickness?` or `offset1?, offset2?` (signed along the face normal) | model |
 | `nx_create_trim_sheet` | Trim a sheet with curve boundaries | `body, boundaries, region_point: Point3, keep=true, direction?` (projection vector) | model |
+| `nx_create_flattening_and_forming` | Flatten curved faces onto a datum XY plane or map curves with an existing flattening feature in either direction | `mode: flatten/faces, origin, direction, destination; reuse/flattening, objects, reverse=true` (see per-mode schema) | model |
 
 ### 3.8 Assembly (`assembly`)
 

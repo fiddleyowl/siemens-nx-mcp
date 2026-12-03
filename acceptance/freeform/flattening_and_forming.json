@@ -1,0 +1,287 @@
+{
+ "covers": {
+  "nx_create_flattening_and_forming": [
+   "flatten",
+   "reuse"
+  ]
+ },
+ "fixture": null,
+ "part": "new",
+ "steps": [
+  {
+   "call": "nx_create_part",
+   "args": {
+    "path": "$part",
+    "units": "mm"
+   },
+   "setup": true
+  },
+  {
+   "call": "nx_create_sketch",
+   "save": "arc",
+   "setup": true,
+   "args": {
+    "placement": "xy",
+    "finish": true,
+    "curves": [
+     {
+      "type": "arc",
+      "center": [
+       0,
+       0
+      ],
+      "radius": 20,
+      "start_angle": 0,
+      "end_angle": 90
+     }
+    ]
+   }
+  },
+  {
+   "call": "nx_create_extrude",
+   "save": "curved",
+   "setup": true,
+   "args": {
+    "sketch": "$arc.data.sketch.id",
+    "end": 30
+   }
+  },
+  {
+   "call": "nx_find_geometry",
+   "save": "source",
+   "setup": true,
+   "args": {
+    "owner": "$curved.data.bodies.0.id",
+    "kind": "face",
+    "geometry_type": "cylinder"
+   }
+  },
+  {
+   "call": "nx_create_datum_csys",
+   "save": "csys",
+   "setup": true,
+   "args": {
+    "origin": [
+     100,
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "call": "nx_create_flattening_and_forming",
+   "save": "flat",
+   "intent": "Flatten a quarter cylinder of radius 20 and height 30 onto XY at x=100",
+   "args": {
+    "mode": "flatten",
+    "parameters": {
+     "faces": [
+      "$source.data.items.0.id"
+     ],
+     "origin": [
+      14.142135623730951,
+      14.142135623730951,
+      15
+     ],
+     "direction": [
+      0,
+      0,
+      1
+     ],
+     "destination": "$csys.data.datum_csys.id"
+    }
+   },
+   "expect": {
+    "mutation_outcome": "committed",
+    "data.bodies": {
+     "count": 1
+    },
+    "data.bounds.min": {
+     "close": [
+      85,
+      -15.707963267949,
+      0
+     ],
+     "tol": 0.003
+    },
+    "data.bounds.max": {
+     "close": [
+      115,
+      15.707963267949,
+      0
+     ],
+     "tol": 0.003
+    }
+   }
+  },
+  {
+   "call": "nx_create_sketch",
+   "save": "pattern",
+   "setup": true,
+   "args": {
+    "placement": "xy",
+    "finish": true,
+    "curves": [
+     {
+      "type": "line",
+      "start": [
+       95,
+       0
+      ],
+      "end": [
+       105,
+       0
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "call": "nx_create_flattening_and_forming",
+   "save": "formed",
+   "intent": "Transfer a ten millimetre line from the flat sheet back to the cylinder",
+   "args": {
+    "mode": "reuse",
+    "parameters": {
+     "flattening": "$flat.data.feature.id",
+     "objects": [
+      "$pattern.data.sketch.id"
+     ]
+    }
+   },
+   "expect": {
+    "mutation_outcome": "committed",
+    "data.curves": {
+     "count": 1
+    },
+    "data.bodies": {
+     "count": 0
+    },
+    "data.bounds": null
+   }
+  },
+  {
+   "call": "nx_analyze_curve",
+   "args": {
+    "curve": "$formed.data.curves.0.id",
+    "samples": 3
+   },
+   "expect": {
+    "data.length": {
+     "close": 10,
+     "tol": 0.01
+    },
+    "data.samples.1.point": {
+     "close": [
+      14.142135623730951,
+      14.142135623730951,
+      15
+     ],
+     "tol": 0.02
+    }
+   }
+  },
+  {
+   "call": "nx_create_flattening_and_forming",
+   "save": "roundtrip",
+   "intent": "Apply the existing map forward to return the formed line to its original plane",
+   "args": {
+    "mode": "reuse",
+    "parameters": {
+     "flattening": "$flat.data.feature.id",
+     "objects": [
+      "$formed.data.curves.0.id"
+     ],
+     "reverse": false
+    }
+   },
+   "expect": {
+    "mutation_outcome": "committed",
+    "data.curves": {
+     "count": 1
+    },
+    "data.bodies": {
+     "count": 0
+    },
+    "data.bounds": null
+   }
+  },
+  {
+   "call": "nx_analyze_curve",
+   "args": {
+    "curve": "$roundtrip.data.curves.0.id",
+    "samples": 3
+   },
+   "expect": {
+    "data.length": {
+     "close": 10,
+     "tol": 0.02
+    },
+    "data.samples.1.point": {
+     "close": [
+      100,
+      0,
+      0
+     ],
+     "tol": 0.02
+    }
+   }
+  },
+  {
+   "call": "nx_find_geometry",
+   "save": "seam",
+   "setup": true,
+   "args": {
+    "owner": "$curved.data.bodies.0.id",
+    "kind": "edge",
+    "geometry_type": "line",
+    "parallel": "z",
+    "near": [
+     20,
+     0,
+     15
+    ],
+    "order": "nearest",
+    "limit": 1
+   }
+  },
+  {
+   "call": "nx_create_flattening_and_forming",
+   "save": "mapped_edge",
+   "intent": "Map a 30 mm straight edge of the curved sheet to the flat sheet",
+   "args": {
+    "mode": "reuse",
+    "parameters": {
+     "flattening": "$flat.data.feature.id",
+     "objects": [
+      "$seam.data.items.0.id"
+     ],
+     "reverse": false
+    }
+   },
+   "expect": {
+    "mutation_outcome": "committed",
+    "data.curves": {
+     "count": 1
+    }
+   }
+  },
+  {
+   "call": "nx_analyze_curve",
+   "args": {
+    "curve": "$mapped_edge.data.curves.0.id",
+    "samples": 3
+   },
+   "expect": {
+    "data.length": {
+     "close": 30,
+     "tol": 0.02
+    },
+    "data.samples.1.point.2": {
+     "close": 0,
+     "tol": 0.002
+    }
+   }
+  }
+ ]
+}

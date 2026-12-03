@@ -28,7 +28,9 @@ def test_render_lists_arguments_types_defaults_and_evidence():
                 "required": ["method"],
                 "$defs": {"Point3": {"description": "[x, y, z]", "type": "array"}},
             },
-            "evidence": {"variants": ["a"], "scenario": "acceptance/modeling/w.json", "checks": 4},
+            "evidence": {
+                "v2606": {"variants": ["a"], "scenario": "acceptance/modeling/w.json", "checks": 4}
+            },
         },
         {
             "name": "nx_get_thing",
@@ -38,15 +40,15 @@ def test_render_lists_arguments_types_defaults_and_evidence():
             "description": "Read a thing.",
             "variants": [],
             "schema": {"properties": {}},
-            "evidence": None,
+            "evidence": {},
         },
     ]
     text = reference.render(rows)
-    assert "2 catalogue tools in 2 domains; 1 have NX 2406" in text
+    assert "2 catalogue tools in 2 domains, 1 with live NX acceptance evidence." in text
     assert "| `method` | `a` \\| `b` | required |" in text
     assert "| `origin` | Point3 | optional | [x, y, z] |" in text
     assert "| `limit` | integer | `20` | Rows \\| page |" in text
-    assert "tested: a (untested: b); 4 checks in `acceptance/modeling/w.json`" in text
+    assert "NX 2606: tested: a (untested: b); 4 checks in `acceptance/modeling/w.json`" in text
     assert "NX 2406: untested (refused in production)" in text and "No arguments." in text
 
 

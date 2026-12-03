@@ -31,3 +31,8 @@ udf_database.txt
 dbc_udf_ascii.def
 BodyCompare_result.html
 /outputs/
+
+.DS_Store
+**/.DS_Store
+._*
+**/._*
