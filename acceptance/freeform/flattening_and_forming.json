@@ -192,7 +192,8 @@
      "objects": [
       "$formed.data.curves.0.id"
      ],
-     "reverse": false
+     "reverse": false,
+     "accuracy": "fine"
     }
    },
    "expect": {
@@ -256,7 +257,8 @@
      "objects": [
       "$seam.data.items.0.id"
      ],
-     "reverse": false
+     "reverse": false,
+     "accuracy": "standard"
     }
    },
    "expect": {
@@ -280,6 +282,276 @@
     "data.samples.1.point.2": {
      "close": 0,
      "tol": 0.002
+    }
+   }
+  },
+  {
+   "call": "nx_create_flattening_and_forming",
+   "intent": "Flatten the quarter cylinder with coarse accuracy",
+   "args": {
+    "mode": "flatten",
+    "parameters": {
+     "faces": [
+      "$source.data.items.0.id"
+     ],
+     "origin": [
+      14.142135623730951,
+      14.142135623730951,
+      15
+     ],
+     "direction": [
+      0,
+      0,
+      1
+     ],
+     "destination": "$csys.data.datum_csys.id",
+     "accuracy": "coarse"
+    }
+   },
+   "expect": {
+    "mutation_outcome": "committed",
+    "data.bodies": {
+     "count": 1
+    },
+    "data.bounds.min": {
+     "close": [
+      85,
+      -15.707963267949,
+      0
+     ],
+     "tol": 0.08
+    },
+    "data.bounds.max": {
+     "close": [
+      115,
+      15.707963267949,
+      0
+     ],
+     "tol": 0.08
+    }
+   },
+   "save": "flat_coarse"
+  },
+  {
+   "call": "nx_create_flattening_and_forming",
+   "intent": "Flatten the quarter cylinder with standard accuracy",
+   "args": {
+    "mode": "flatten",
+    "parameters": {
+     "faces": [
+      "$source.data.items.0.id"
+     ],
+     "origin": [
+      14.142135623730951,
+      14.142135623730951,
+      15
+     ],
+     "direction": [
+      0,
+      0,
+      1
+     ],
+     "destination": "$csys.data.datum_csys.id",
+     "accuracy": "standard"
+    }
+   },
+   "expect": {
+    "mutation_outcome": "committed",
+    "data.bodies": {
+     "count": 1
+    },
+    "data.bounds.min": {
+     "close": [
+      85,
+      -15.707963267949,
+      0
+     ],
+     "tol": 0.08
+    },
+    "data.bounds.max": {
+     "close": [
+      115,
+      15.707963267949,
+      0
+     ],
+     "tol": 0.08
+    }
+   }
+  },
+  {
+   "call": "nx_create_flattening_and_forming",
+   "intent": "Flatten the quarter cylinder with fine accuracy",
+   "args": {
+    "mode": "flatten",
+    "parameters": {
+     "faces": [
+      "$source.data.items.0.id"
+     ],
+     "origin": [
+      14.142135623730951,
+      14.142135623730951,
+      15
+     ],
+     "direction": [
+      0,
+      0,
+      1
+     ],
+     "destination": "$csys.data.datum_csys.id",
+     "accuracy": "fine"
+    }
+   },
+   "expect": {
+    "mutation_outcome": "committed",
+    "data.bodies": {
+     "count": 1
+    },
+    "data.bounds.min": {
+     "close": [
+      85,
+      -15.707963267949,
+      0
+     ],
+     "tol": 0.08
+    },
+    "data.bounds.max": {
+     "close": [
+      115,
+      15.707963267949,
+      0
+     ],
+     "tol": 0.08
+    }
+   }
+  },
+  {
+   "call": "nx_create_flattening_and_forming",
+   "intent": "Flatten the quarter cylinder with extra fine accuracy",
+   "args": {
+    "mode": "flatten",
+    "parameters": {
+     "faces": [
+      "$source.data.items.0.id"
+     ],
+     "origin": [
+      14.142135623730951,
+      14.142135623730951,
+      15
+     ],
+     "direction": [
+      0,
+      0,
+      1
+     ],
+     "destination": "$csys.data.datum_csys.id",
+     "accuracy": "extra_fine"
+    }
+   },
+   "expect": {
+    "mutation_outcome": "committed",
+    "data.bodies": {
+     "count": 1
+    },
+    "data.bounds.min": {
+     "close": [
+      85,
+      -15.707963267949,
+      0
+     ],
+     "tol": 0.08
+    },
+    "data.bounds.max": {
+     "close": [
+      115,
+      15.707963267949,
+      0
+     ],
+     "tol": 0.08
+    }
+   },
+   "save": "flat_extra_fine"
+  },
+  {
+   "call": "nx_create_flattening_and_forming",
+   "intent": "Map the sketch back from the coarse flattening",
+   "save": "formed_coarse",
+   "args": {
+    "mode": "reuse",
+    "parameters": {
+     "flattening": "$flat_coarse.data.feature.id",
+     "objects": [
+      "$pattern.data.sketch.id"
+     ],
+     "accuracy": "coarse"
+    }
+   },
+   "expect": {
+    "mutation_outcome": "committed",
+    "data.curves": {
+     "count": 1
+    }
+   }
+  },
+  {
+   "call": "nx_analyze_curve",
+   "args": {
+    "curve": "$formed_coarse.data.curves.0.id",
+    "samples": 3
+   },
+   "expect": {
+    "data.length": {
+     "close": 10,
+     "tol": 0.08
+    },
+    "data.samples.1.point": {
+     "close": [
+      14.142135623730951,
+      14.142135623730951,
+      15
+     ],
+     "tol": 0.08
+    }
+   }
+  },
+  {
+   "call": "nx_create_flattening_and_forming",
+   "intent": "Map the sketch back from the extra fine flattening",
+   "save": "formed_extra_fine",
+   "args": {
+    "mode": "reuse",
+    "parameters": {
+     "flattening": "$flat_extra_fine.data.feature.id",
+     "objects": [
+      "$pattern.data.sketch.id"
+     ],
+     "accuracy": "extra_fine"
+    }
+   },
+   "expect": {
+    "mutation_outcome": "committed",
+    "data.curves": {
+     "count": 1
+    }
+   }
+  },
+  {
+   "call": "nx_analyze_curve",
+   "args": {
+    "curve": "$formed_extra_fine.data.curves.0.id",
+    "samples": 3
+   },
+   "expect": {
+    "data.length": {
+     "close": 10,
+     "tol": 0.08
+    },
+    "data.samples.1.point": {
+     "close": [
+      14.142135623730951,
+      14.142135623730951,
+      15
+     ],
+     "tol": 0.08
     }
    }
   }

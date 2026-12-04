@@ -27,9 +27,17 @@ _LICENSE = ("studio_free_form",)
 _CURVE_KINDS = ("curve", "edge")
 _OBJECT_KINDS = (*_CURVE_KINDS, "sketch")
 _OBJECT_LIMIT = 100
+_ACCURACY = {"coarse": "Coarse", "standard": "Standard", "fine": "Fine", "extra_fine": "ExtraFine"}
 
 
-class _Flatten(TypedDict):
+class _AccuracyOption(TypedDict, total=False):
+    accuracy: Annotated[
+        Literal["coarse", "standard", "fine", "extra_fine"],
+        Doc("NX accuracy. Omit to use NX's default (standard)."),
+    ]
+
+
+class _Flatten(_AccuracyOption):
     faces: Annotated[list[FaceRef], Items(1, 100), Doc("Connected source faces")]
     origin: Annotated[Point3, Doc("Point on a source face in part coordinates")]
     direction: Annotated[Vec3, Doc("Tangent direction for the flat X axis")]
@@ -41,14 +49,14 @@ class _ReuseInput(TypedDict):
     objects: Annotated[list[Annotated[str, RefTo(*_OBJECT_KINDS)]], Items(1, _OBJECT_LIMIT)]
 
 
-class _Reuse(_ReuseInput, total=False):
+class _Reuse(_ReuseInput, _AccuracyOption, total=False):
     reverse: Annotated[bool, Doc("True: flat to curved (default). False: curved to flat")]
 
 
 forbid_extra(_Flatten, _Reuse)
 _Parameters = Annotated[
     dict,
-    Json(max_keys=4),
+    Json(max_keys=5),
     ByVariant("mode", {"flatten": _Flatten, "reuse": _Reuse}),
     Doc("See nx_get_tool_schemas(tool#flatten or tool#reuse)"),
 ]
@@ -131,7 +139,12 @@ def nx_create_flattening_and_forming(
     builder_type = builders.first(features, "FlatteningAndFormingBuilderEx")
     collection = builders.first(tx.part.Features, "FreeformSurfaceCollection")
     create = builders.first(collection, "CreateFlatteningAndFormingBuilderEx")
+    accuracy = None
     with licenses.attempt(tx, _LICENSE), builders.build(tx, create, None) as b:
+        if "accuracy" in p:
+            options = builders.first(builder_type, "AccuracyOptions")
+            accuracy = builders.first(options, _ACCURACY[p["accuracy"]])
+            b.Accuracy = accuracy
         if mode == "flatten":
             b.Type = builder_type.Types.Calculation
             builders.fill(tx, b.SourceFaces, faces, "Face")
@@ -150,6 +163,8 @@ def nx_create_flattening_and_forming(
             collector.ReplaceRules([rule], False)
             readback.expect(b.TransformationObjects.Add(collector), "objects",
                             "NX rejected the transformation collector")  # fmt: skip
+        if accuracy is not None:
+            readback.expect(b.Accuracy == accuracy, "accuracy", "NX kept another accuracy option")
         feature = b.commit()
 
     with native():

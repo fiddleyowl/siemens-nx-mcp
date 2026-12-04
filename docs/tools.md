@@ -1308,7 +1308,7 @@ Create an associative least-squares curve fitted through points. Give point refs
 
 ### `nx_create_flattening_and_forming`
 
-**Flattening and Forming** · effect `model` · NX 2606: tested (all variants); 20 checks in `acceptance/freeform/flattening_and_forming.json`
+**Flattening and Forming** · effect `model` · NX 2606: tested (all variants); 44 checks in `acceptance/freeform/flattening_and_forming.json`
 
 Flatten curved faces into a datum CSYS's XY plane. Forming and Reuse maps curves, edges or sketch curves with an existing flattening feature, from flat to curved by default. Flatten returns a sheet and its bounds. Reuse returns the mapped curves. Use nx_get_tool_schemas with #flatten or #reuse for the parameters.
 
@@ -1321,8 +1321,8 @@ Flatten curved faces into a datum CSYS's XY plane. Forming and Reuse maps curves
 
 | Variant | Fields |
 | --- | --- |
-| `flatten` | faces, origin, direction, destination |
-| `reuse` | flattening, objects, reverse? |
+| `flatten` | accuracy?, faces, origin, direction, destination |
+| `reuse` | flattening, objects, accuracy?, reverse? |
 
 ### `nx_create_general_conic`
 

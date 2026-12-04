@@ -90,12 +90,12 @@
   },
   "nx_create_flattening_and_forming": {
     "v2606": {
-      "checks": 20,
+      "checks": 44,
       "nx_build": "2606.6001",
-      "recorded": "2026-12-03T23:17:32Z",
+      "recorded": "2026-12-03T23:46:07Z",
       "scenario": "acceptance/freeform/flattening_and_forming.json",
-      "scenario_sha256": "5537bd0869908d1672c6d669c55989fd1eaf43a68c63ee8a27849497700a5ff4",
-      "source_sha256": "ab244172f915b01ba8f3db453a62c2a6eb6a5cac8978a0b829c0f1514f098e26",
+      "scenario_sha256": "12e0f599323cd6b88e424daf2e9d289518d0cc18726cd452a03ce38eeda84772",
+      "source_sha256": "efcd606cc82ce236c443e2a6e08990cce3fd62533fd289da89722799b33a0e33",
       "variants": [
         "flatten",
         "reuse"

@@ -36,7 +36,12 @@ def flattening_nx():
     return nx, source, destination
 
 
-def test_flattening_returns_the_sheet_and_exact_bounds():
+@pytest.mark.parametrize(
+    ("accuracy", "option"),
+    [(None, None), ("coarse", "Coarse"), ("standard", "Standard"), ("fine", "Fine"),
+     ("extra_fine", "ExtraFine")],
+)  # fmt: skip
+def test_flattening_returns_the_sheet_and_exact_bounds(accuracy, option):
     nx, source, destination = flattening_nx()
     body = sheet(nx, [90, -15, 0, 110, 15, 0])
 
@@ -46,16 +51,25 @@ def test_flattening_returns_the_sheet_and_exact_bounds():
         return created
 
     nx.on_commit(BUILDER, commit)
-    response = run(nx, TOOL, mode="flatten", parameters={
+    parameters = {
         "faces": [source.ref], "origin": [0, 10, 5], "direction": [0, 0, 2],
         "destination": destination.ref,
-    })  # fmt: skip
+    }  # fmt: skip
+    if accuracy is not None:
+        parameters["accuracy"] = accuracy
+    response = run(nx, TOOL, mode="flatten", parameters=parameters)
     assert response.ok, response
     builder = nx.last(BUILDER)
     assert builder.Type is nx.nx.Features.FlatteningAndFormingBuilderEx.Types.Calculation
     assert builder.SourceFaces.rules == [("FaceDumb", [source])]
     assert builder.DestinationCoordinateSystem is destination
     assert builder.SourceDirection.Vector.Z == 1
+    if option is None:
+        assert "Accuracy" not in vars(builder)
+    else:
+        assert builder.Accuracy is getattr(
+            nx.nx.Features.FlatteningAndFormingBuilderEx.AccuracyOptions, option
+        )
     assert response.data["bounds"] == {"min": [90, -15, 0], "max": [110, 15, 0]}
     assert nx.live_builders == 0
 
@@ -94,13 +108,14 @@ def test_reuse_returns_the_mapped_curve(reverse):
 
     nx.on_commit(BUILDER, commit)
     response = run(nx, TOOL, mode="reuse", parameters={
-        "flattening": mapping, "objects": [profile.ref], "reverse": reverse,
+        "flattening": mapping, "objects": [profile.ref], "reverse": reverse, "accuracy": "fine",
     })  # fmt: skip
     assert response.ok, response
     builder = nx.last(BUILDER)
     assert builder.Type is nx.nx.Features.FlatteningAndFormingBuilderEx.Types.Reuse
     assert builder.FlatteningFeature.Value is original
     assert builder.ReverseTransformation is reverse
+    assert builder.Accuracy is nx.nx.Features.FlatteningAndFormingBuilderEx.AccuracyOptions.Fine
     [((collector,), _)] = builder.TransformationObjects.Add.calls
     assert collector.wireframe_type is nx.nx.ScCollectorAllowTypes.CurvesAndPoints
     assert collector.rules == [("BaseCurveDumb", [line])]
